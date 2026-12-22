@@ -1,0 +1,258 @@
+name: Build APK
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Tulis proyek
+        run: |
+          mkdir -p app/src/main/java/com/cain/kw3
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = 'KW3'
+          include ':app'
+          EOF
+          echo 'android.useAndroidX=true' > gradle.properties
+          cat > app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'com.cain.kw3'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.cain.kw3'
+                  minSdk 26
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.WAKE_LOCK"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <application android:label="KW 3 Akun" android:hardwareAccelerated="true">
+                  <activity android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTask"
+                      android:screenOrientation="sensorLandscape"
+                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+                      android:windowSoftInputMode="adjustResize"
+                      android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <service android:name=".KeepService"
+                      android:exported="false"
+                      android:foregroundServiceType="specialUse">
+                      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                          android:value="keep_game_sessions_running"/>
+                  </service>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/cain/kw3/KeepService.java <<'EOF'
+          package com.cain.kw3;
+
+          import android.app.*;
+          import android.content.Intent;
+          import android.os.IBinder;
+          import android.os.PowerManager;
+
+          public class KeepService extends Service {
+              private PowerManager.WakeLock lock;
+
+              @Override public void onCreate() {
+                  super.onCreate();
+                  NotificationChannel ch = new NotificationChannel("keep", "Game aktif",
+                          NotificationManager.IMPORTANCE_LOW);
+                  getSystemService(NotificationManager.class).createNotificationChannel(ch);
+                  PendingIntent open = PendingIntent.getActivity(this, 0,
+                          new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+                  startForeground(1, new Notification.Builder(this, "keep")
+                          .setContentTitle("KW 3 Akun berjalan")
+                          .setContentText("Ketuk untuk kembali ke game")
+                          .setSmallIcon(android.R.drawable.ic_media_play)
+                          .setContentIntent(open)
+                          .setOngoing(true)
+                          .build());
+                  lock = getSystemService(PowerManager.class)
+                          .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kw3:keep");
+                  lock.acquire();
+              }
+
+              @Override public void onDestroy() {
+                  if (lock != null && lock.isHeld()) lock.release();
+                  super.onDestroy();
+              }
+
+              @Override public IBinder onBind(Intent i) { return null; }
+          }
+          EOF
+          cat > app/src/main/java/com/cain/kw3/MainActivity.java <<'EOF'
+          package com.cain.kw3;
+
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.view.*;
+          import android.webkit.*;
+          import android.widget.*;
+          import androidx.webkit.ProfileStore;
+          import androidx.webkit.WebViewCompat;
+          import androidx.webkit.WebViewFeature;
+
+          public class MainActivity extends Activity {
+              private static final String URL = "https://kingdomwuaze.online/play.html";
+              private final WebView[] web = new WebView[3];
+              private final Button[] tab = new Button[3];
+              private FrameLayout stage;
+              private int active = 0;
+
+              /* Game selalu dibuat merasa terlihat, walau aplikasi diminimize */
+              static class AlwaysOnWebView extends WebView {
+                  AlwaysOnWebView(Context c) { super(c); }
+                  @Override protected void onWindowVisibilityChanged(int v) {
+                      super.onWindowVisibilityChanged(View.VISIBLE);
+                  }
+              }
+
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                      new AlertDialog.Builder(this)
+                          .setMessage("Perbarui Android System WebView dan Chrome di Play Store, lalu buka lagi.")
+                          .setCancelable(false)
+                          .setPositiveButton("Tutup", (d, w) -> finish())
+                          .show();
+                      return;
+                  }
+                  if (Build.VERSION.SDK_INT >= 33) {
+                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+                  }
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setBackgroundColor(Color.BLACK);
+                  LinearLayout bar = new LinearLayout(this);
+                  bar.setOrientation(LinearLayout.VERTICAL);
+                  bar.setGravity(Gravity.CENTER);
+                  stage = new FrameLayout(this);
+                  int w = (int) (44 * getResources().getDisplayMetrics().density);
+                  root.addView(bar, new LinearLayout.LayoutParams(w, -1));
+                  root.addView(stage, new LinearLayout.LayoutParams(0, -1, 1));
+
+                  for (int i = 0; i < 3; i++) {
+                      final int n = i;
+                      tab[i] = button(bar, String.valueOf(i + 1), v -> show(n));
+                  }
+                  button(bar, "\u21BB", v -> web[active].reload());
+                  button(bar, "\u2715", v -> confirmExit());
+
+                  setContentView(root);
+                  for (int i = 0; i < 3; i++) createWeb(i);
+                  show(0);
+                  startForegroundService(new Intent(this, KeepService.class));
+              }
+
+              private Button button(LinearLayout bar, String text, View.OnClickListener l) {
+                  Button b = new Button(this);
+                  b.setText(text);
+                  b.setTextColor(Color.WHITE);
+                  b.setBackgroundColor(Color.DKGRAY);
+                  b.setPadding(0, 0, 0, 0);
+                  b.setMinWidth(0);
+                  b.setMinimumWidth(0);
+                  b.setOnClickListener(l);
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
+                  p.setMargins(2, 3, 2, 3);
+                  bar.addView(b, p);
+                  return b;
+              }
+
+              private void createWeb(int i) {
+                  WebView v = new AlwaysOnWebView(this);
+                  String name = "akun" + (i + 1);
+                  ProfileStore.getInstance().getOrCreateProfile(name);
+                  WebViewCompat.setProfile(v, name); /* harus sebelum dipakai */
+                  WebSettings s = v.getSettings();
+                  s.setJavaScriptEnabled(true);
+                  s.setDomStorageEnabled(true);
+                  s.setDatabaseEnabled(true);
+                  s.setMediaPlaybackRequiresUserGesture(false);
+                  v.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+                  v.setWebChromeClient(new WebChromeClient());
+                  v.setWebViewClient(new WebViewClient() {
+                      @Override public boolean onRenderProcessGone(WebView dead, RenderProcessGoneDetail d) {
+                          stage.removeView(dead);
+                          dead.destroy();
+                          stage.post(() -> { createWeb(i); show(active); });
+                          return true;
+                      }
+                  });
+                  web[i] = v;
+                  stage.addView(v, new FrameLayout.LayoutParams(-1, -1));
+                  v.loadUrl(URL);
+              }
+
+              /* Semua tetap VISIBLE, yang dipilih hanya dipindah ke depan */
+              private void show(int n) {
+                  active = n;
+                  web[n].bringToFront();
+                  web[n].requestFocus();
+                  for (int i = 0; i < 3; i++) {
+                      tab[i].setBackgroundColor(i == n ? Color.rgb(200, 140, 20) : Color.DKGRAY);
+                  }
+              }
+
+              private void confirmExit() {
+                  new AlertDialog.Builder(this)
+                      .setMessage("Tutup semua akun? Auto akan berhenti.")
+                      .setPositiveButton("Tutup", (d, w) -> finishAndRemoveTask())
+                      .setNegativeButton("Batal", null)
+                      .show();
+              }
+
+              @Override public void onBackPressed() { moveTaskToBack(true); }
+
+              @Override protected void onDestroy() {
+                  stopService(new Intent(this, KeepService.class));
+                  for (WebView v : web) if (v != null) v.destroy();
+                  super.onDestroy();
+              }
+          }
+          EOF
+      - name: Build
+        run: gradle :app:assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KW3-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          
