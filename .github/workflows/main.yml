@@ -12,6 +12,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
+      - uses: actions/cache@v4
+        with:
+          path: ~/kw3.keystore
+          key: kw3-keystore-v1
+      - name: Siapkan kunci tanda tangan
+        run: |
+          [ -f "$HOME/kw3.keystore" ] || keytool -genkeypair -keystore "$HOME/kw3.keystore" -storetype PKCS12 -storepass android -keypass android -alias kw3 -keyalg RSA -keysize 2048 -validity 10000 -dname CN=KW3
       - name: Tulis proyek
         run: |
           mkdir -p app/src/main/java/com/cain/kw3
@@ -35,9 +42,17 @@ jobs:
                   applicationId 'com.cain.kw3'
                   minSdk 26
                   targetSdk 34
-                  versionCode 1
-                  versionName '1.0'
+                  versionCode ${{ github.run_number }}
+                  versionName '1.1'
               }
+                  signingConfigs {
+                      debug {
+                          storeFile file(System.getenv('HOME') + '/kw3.keystore')
+                          storePassword 'android'
+                          keyAlias 'kw3'
+                          keyPassword 'android'
+                      }
+                  }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
                   targetCompatibility JavaVersion.VERSION_17
@@ -52,6 +67,7 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
               <application android:label="KW 3 Akun" android:hardwareAccelerated="true">
                   <activity android:name=".MainActivity"
                       android:exported="true"
@@ -120,6 +136,10 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.graphics.Color;
+          import android.graphics.PixelFormat;
+          import android.net.Uri;
+          import android.provider.Settings;
+          import java.util.Collections;
           import android.os.Build;
           import android.os.Bundle;
           import android.view.*;
@@ -134,6 +154,18 @@ jobs:
               private final WebView[] web = new WebView[3];
               private final Button[] tab = new Button[3];
               private FrameLayout stage;
+              private LinearLayout root;
+              private FrameLayout box; /* jendela mungil saat aplikasi ditinggal */
+
+              /* Cadangan timer supaya loop game tetap jalan saat frame tidak digambar */
+              private static final String KEEP_JS =
+                  "(function(){var r=window.requestAnimationFrame.bind(window),"
+                + "c=window.cancelAnimationFrame.bind(window),m={},n=0;"
+                + "window.requestAnimationFrame=function(cb){var id=++n,o={};"
+                + "function run(){if(!m[id])return;delete m[id];c(o.f);clearTimeout(o.t);cb(performance.now());}"
+                + "m[id]=o;o.f=r(run);o.t=setTimeout(run,100);return id;};"
+                + "window.cancelAnimationFrame=function(id){var o=m[id];if(!o)return;"
+                + "delete m[id];c(o.f);clearTimeout(o.t);};})();";
               private int active = 0;
 
               /* Game selalu dibuat merasa terlihat, walau aplikasi diminimize */
@@ -159,7 +191,7 @@ jobs:
                   }
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-                  LinearLayout root = new LinearLayout(this);
+                  root = new LinearLayout(this);
                   root.setBackgroundColor(Color.BLACK);
                   LinearLayout bar = new LinearLayout(this);
                   bar.setOrientation(LinearLayout.VERTICAL);
@@ -180,6 +212,54 @@ jobs:
                   for (int i = 0; i < 3; i++) createWeb(i);
                   show(0);
                   startForegroundService(new Intent(this, KeepService.class));
+                  askOverlay();
+              }
+
+              private void askOverlay() {
+                  if (Settings.canDrawOverlays(this)) return;
+                  new AlertDialog.Builder(this)
+                      .setMessage("Supaya auto tetap jalan saat keluar aplikasi, izinkan 'Tampil di atas aplikasi lain' untuk KW 3 Akun.")
+                      .setPositiveButton("Buka pengaturan", (d, w) -> startActivity(new Intent(
+                              Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                              Uri.parse("package:" + getPackageName()))))
+                      .setNegativeButton("Nanti", null)
+                      .show();
+              }
+
+              private WindowManager overlayManager() {
+                  return (WindowManager) getApplicationContext().getSystemService(Context.WINDOW_SERVICE);
+              }
+
+              /* Saat ditinggal, game dipindah ke jendela 1x1 piksel dengan ukuran asli */
+              @Override protected void onStop() {
+                  super.onStop();
+                  if (isFinishing() || stage == null || box != null || !Settings.canDrawOverlays(this)) return;
+                  int w = stage.getWidth(), h = stage.getHeight();
+                  if (w == 0 || h == 0) return;
+                  root.removeView(stage);
+                  box = new FrameLayout(this);
+                  box.addView(stage, new FrameLayout.LayoutParams(w, h));
+                  overlayManager().addView(box, new WindowManager.LayoutParams(1, 1,
+                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                  | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                          PixelFormat.TRANSLUCENT));
+              }
+
+              @Override protected void onStart() {
+                  super.onStart();
+                  if (box == null) return;
+                  removeBox();
+                  root.addView(stage, new LinearLayout.LayoutParams(0, -1, 1));
+                  show(active);
+              }
+
+              private void removeBox() {
+                  if (box == null) return;
+                  box.removeView(stage);
+                  overlayManager().removeViewImmediate(box);
+                  box = null;
               }
 
               private Button button(LinearLayout bar, String text, View.OnClickListener l) {
@@ -217,6 +297,9 @@ jobs:
                           return true;
                       }
                   });
+                  if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                      WebViewCompat.addDocumentStartJavaScript(v, KEEP_JS, Collections.singleton("*"));
+                  }
                   web[i] = v;
                   stage.addView(v, new FrameLayout.LayoutParams(-1, -1));
                   v.loadUrl(URL);
@@ -244,6 +327,7 @@ jobs:
 
               @Override protected void onDestroy() {
                   stopService(new Intent(this, KeepService.class));
+                  removeBox();
                   for (WebView v : web) if (v != null) v.destroy();
                   super.onDestroy();
               }
