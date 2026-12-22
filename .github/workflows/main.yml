@@ -43,7 +43,7 @@ jobs:
                   minSdk 26
                   targetSdk 34
                   versionCode ${{ github.run_number }}
-                  versionName '1.1'
+                  versionName '1.2'
               }
                   signingConfigs {
                       debug {
@@ -159,7 +159,15 @@ jobs:
 
               /* Cadangan timer supaya loop game tetap jalan saat frame tidak digambar */
               private static final String KEEP_JS =
-                  "(function(){var r=window.requestAnimationFrame.bind(window),"
+                  "(function(){"
+                  /* Sembunyikan tanda bahwa aplikasi ditinggal */
+                    + "Object.defineProperty(document,'hidden',{get:function(){return false;}});"
+                    + "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';}});"
+                    + "document.hasFocus=function(){return true;};"
+                    + "['visibilitychange','webkitvisibilitychange','blur','pagehide','freeze'].forEach(function(e){"
+                    + "window.addEventListener(e,function(v){"
+                    + "if(e!=='blur'||v.target===window)v.stopImmediatePropagation();},true);});"
+                    + "var r=window.requestAnimationFrame.bind(window),"
                 + "c=window.cancelAnimationFrame.bind(window),m={},n=0;"
                 + "window.requestAnimationFrame=function(cb){var id=++n,o={};"
                 + "function run(){if(!m[id])return;delete m[id];c(o.f);clearTimeout(o.t);cb(performance.now());}"
