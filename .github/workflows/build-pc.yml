@@ -1,4 +1,4 @@
-name: Build PC
+name: Build PC 5 Akun
 on: [workflow_dispatch, push]
 
 jobs:
@@ -14,7 +14,7 @@ jobs:
           cat > package.json <<'EOF'
           {
             "name": "kw5",
-            "version": "1.5.0",
+            "version": "1.6.0",
             "description": "Kingdom Wuaze 5 akun",
             "author": "Cain",
             "main": "main.js",
@@ -75,6 +75,7 @@ jobs:
           </style>
           <div id="atas">
             <button id="auto">Auto semua: mati</button>
+            <button id="fps"></button>
             Webhook Discord:
             <input id="hook" type="password" placeholder="tempel URL webhook di sini">
             <button id="tes">Simpan &amp; tes</button>
@@ -82,6 +83,7 @@ jobs:
           <div id="grid"></div>
           <script>
           const URL_GAME = 'https://kingdomwuaze.online/play.html';
+          const FPS_AWAL = 20;
           const DIAM_MAKS = 5 * 60000;   // HP dan XP tidak berubah selama ini = macet
           const tunggu = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -119,6 +121,20 @@ jobs:
           };
           tulisAuto();
 
+          const PILIHAN_FPS = [10, 15, 20, 30, 0];
+          let fps = Number(localStorage.getItem('fps') ?? FPS_AWAL);
+          const tFps = document.getElementById('fps');
+          const tulisFps = () => { tFps.textContent = 'FPS: ' + (fps || 'penuh'); };
+          tFps.onclick = () => {
+            fps = PILIHAN_FPS[(PILIHAN_FPS.indexOf(fps) + 1) % PILIHAN_FPS.length];
+            localStorage.setItem('fps', fps);
+            tulisFps();
+            document.querySelectorAll('webview').forEach((v) => {
+              try { v.executeJavaScript(BATAS_FPS(fps)); } catch (e) {}
+            });
+          };
+          tulisFps();
+
           // Dijalankan di halaman game
           const CARI = (pola) => `[...document.querySelectorAll('button, a, div, span, p')].find((e) =>
             ${pola}.test((e.textContent || '').trim()) && e.getClientRects().length &&
@@ -135,13 +151,50 @@ jobs:
             const r = el.getBoundingClientRect();
             return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`;
 
-          const POSISI_ENTER = `(() => { const el = [...document.querySelectorAll('button, a, div, span, p')]
-            .reverse().find((e) => { const t = (e.textContent || '').trim();
-              return t.length < 30 && /^(enter|masuk)(?![a-z])/i.test(t) && e.getClientRects().length &&
-                     getComputedStyle(e).visibility !== 'hidden'; });
+          // Cari tulisan "ENTER: Forest ..." di layar game
+          const CARI_ENTER = `[...document.querySelectorAll('button, a, div, span, p')].reverse().find((e) => {
+            const t = (e.textContent || '').trim();
+            return t.length < 30 && /^(enter|masuk)(?![a-z]).*(forest|hutan)/i.test(t) && e.getClientRects().length &&
+                   getComputedStyle(e).visibility !== 'hidden'; })`;
+          const POSISI_ENTER = `(() => { const el = ${CARI_ENTER};
             if (!el) return null;
             const r = el.getBoundingClientRect();
-            return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`;
+            return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`;
+          // Tekan ENTER langsung ke elemennya, jadi tidak mungkin kena potion
+          const TEKAN_ENTER = `(() => { const el = ${CARI_ENTER};
+            if (!el) return false;
+            el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+            el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+            el.click(); return true; })()`;
+
+          // Batasi FPS game supaya CPU ringan (0 = tanpa batas)
+          const BATAS_FPS = (fps) => `(() => {
+            window.__fps = ${fps};
+            if (window.__fpsTerpasang) return;
+            window.__fpsTerpasang = true;
+            const asli = window.requestAnimationFrame.bind(window);
+            const antre = new Map();
+            let nomor = 0, terakhir = 0, jalan = false;
+            function putar(t) {
+              if (!window.__fps || t - terakhir >= 1000 / window.__fps - 4) {
+                terakhir = t;
+                const semua = [...antre.keys()];
+                for (const k of semua) {
+                  const f = antre.get(k);
+                  if (!f) continue;
+                  antre.delete(k);
+                  try { f(t); } catch (e) { console.error(e); }
+                }
+              }
+              if (antre.size) asli(putar); else jalan = false;
+            }
+            window.requestAnimationFrame = (f) => {
+              antre.set(++nomor, f);
+              if (!jalan) { jalan = true; asli(putar); }
+              return nomor;
+            };
+            window.cancelAnimationFrame = (k) => { antre.delete(k); };
+          })()`;
 
           async function klik(view, x, y) {
             const z = view.getZoomFactor();
@@ -155,6 +208,22 @@ jobs:
             await view.sendInputEvent({ type: 'keyDown', keyCode: tombol });
             await tunggu(ms);
             await view.sendInputEvent({ type: 'keyUp', keyCode: tombol });
+          }
+
+          // Jalan sambil terus cek tombol ENTER, begitu muncul langsung berhenti
+          async function jalan(view, tombol, ms) {
+            view.focus();
+            await view.sendInputEvent({ type: 'keyDown', keyCode: tombol });
+            try {
+              const selesai = Date.now() + ms;
+              while (Date.now() < selesai) {
+                if (await view.executeJavaScript(POSISI_ENTER)) return true;
+                await tunggu(50);
+              }
+              return false;
+            } finally {
+              await view.sendInputEvent({ type: 'keyUp', keyCode: tombol });
+            }
           }
 
           // Kumpulkan titik bulat berwarna tertentu dari gambar layar
@@ -245,7 +314,7 @@ jobs:
 
           // Dari posisi mana pun: kalau di kota jalan ke portal hutan, lalu nyalakan AUTO
           async function lanjutkan(view, i) {
-            let lama = null, macet = 0, gagal = 0;
+            let lama = null, macet = 0, gagal = 0, coba = 0, sapu = 0;
             for (let langkah = 0; langkah < 45 && otomatis; langkah++) {
               const p = await bacaPeta(view);
               if (p.diHutan) {
@@ -260,26 +329,35 @@ jobs:
               }
               const dx = p.portal.x - p.saya.x, dy = p.portal.y - p.saya.y;
 
-              // Sudah di portal: tekan tombol ENTER (di sebelah kiri pot)
+              // Tombol ENTER sudah muncul: tekan, ganti cara kalau belum masuk
               const enter = await view.executeJavaScript(POSISI_ENTER);
-              const diPortal = Math.abs(dx) < 0.04 && Math.abs(dy) < 0.04;
-              if (enter || diPortal) {
-                if (enter) await klik(view, enter.x, enter.y);
-                else await klik(view, view.clientWidth - 247, view.clientHeight - 40);
+              if (enter) {
+                const cara = coba++ % 3;
+                if (cara === 0) await view.executeJavaScript(TEKAN_ENTER);
+                // tombol bulat di atas tulisan, agak ke kiri supaya jauh dari potion
+                else if (cara === 1) await klik(view, enter.x + enter.w * 0.3, enter.y - enter.h * 1.5);
+                else await klik(view, enter.x + enter.w * 0.2, enter.y + enter.h / 2);
                 await tunggu(5000);
-                if ((await bacaPeta(view)).diKota) await tahan(view, 'a', 300);   // belum masuk, maju sedikit
+                if (cara === 2 && (await bacaPeta(view)).diKota) await jalan(view, 'a', 250);
+                continue;
+              }
+              // Sudah di titik portal tapi ENTER belum muncul: geser kecil-kecil ke pojok
+              if (Math.abs(dx) < 0.04 && Math.abs(dy) < 0.04) {
+                const arah = ['a', 'w', 'a', 's', 's', 'a', 'w', 'd'][sapu++ % 8];
+                await jalan(view, arah, 250);
+                await tunggu(300);
                 continue;
               }
               if (lama && Math.abs(p.saya.x - lama.x) + Math.abs(p.saya.y - lama.y) < 0.005) macet++;
               else macet = 0;
               lama = p.saya;
               if (macet >= 2) {                                   // tersangkut, geser dulu
-                await tahan(view, macet % 2 ? 'w' : 's', 700);
-                await tahan(view, 'a', 700);
+                await jalan(view, macet % 2 ? 'w' : 's', 700);
+                await jalan(view, 'a', 700);
               } else if (Math.abs(dy) > 0.015) {                  // samakan tinggi dengan jalan
-                await tahan(view, dy < 0 ? 'w' : 's', Math.min(1500, 150 + Math.abs(dy) * 6000));
+                await jalan(view, dy < 0 ? 'w' : 's', Math.min(1500, 150 + Math.abs(dy) * 6000));
               } else {                                            // lurus ke portal
-                await tahan(view, dx < 0 ? 'a' : 'd', Math.min(1800, 300 + Math.abs(dx) * 6000));
+                await jalan(view, dx < 0 ? 'a' : 'd', Math.min(1800, 150 + Math.abs(dx) * 6000));
               }
               await tunggu(300);
             }
@@ -322,7 +400,7 @@ jobs:
             const fit = () => {
               if (ready) view.setZoomFactor(Math.max(0.4, Math.min(1, view.clientWidth / 1000)));
             };
-            view.addEventListener('dom-ready', () => { ready = true; view.setAudioMuted(muted); fit(); });
+            view.addEventListener('dom-ready', () => { ready = true; view.setAudioMuted(muted); fit(); view.executeJavaScript(BATAS_FPS(fps)); });
             new ResizeObserver(fit).observe(view);
             view.addEventListener('did-fail-load', (e) => {
               if (!e.isMainFrame || e.errorCode === -3) return;
@@ -332,91 +410,4 @@ jobs:
             view.addEventListener('render-process-gone', () => {
               ready = false; perluLanjut = true;
               lapor(i, 'game crash, dimuat ulang');
-              setTimeout(() => view.reload(), 5000);
-            });
-
-            const muatUlang = () => {
-              gagalMuat = false; perluLanjut = true; hudSejak = Date.now();
-              view.reload();
-            };
-
-            setInterval(async () => {
-              if (sibuk) return;
-              sibuk = true;
-              try {
-                if (gagalMuat) { muatUlang(); await tunggu(30000); return; }
-                if (!ready) return;
-                if (await view.executeJavaScript(MATI)) {
-                  lapor(i, 'karakter mati');
-                  if (otomatis) {
-                    await bergiliran(box, async () => {
-                      if (!(await view.executeJavaScript(BANGKIT))) return;
-                      await tunggu(5000);
-                      await lanjutkan(view, i);
-                    });
-                    hudSejak = Date.now();
-                  }
-                  return;
-                }
-                if (perluLanjut) {
-                  await tunggu(15000);                            // tunggu game selesai masuk
-                  if (otomatis) await bergiliran(box, () => lanjutkan(view, i));
-                  perluLanjut = false; hudSejak = Date.now();
-                  return;
-                }
-                // AUTO berhenti sendiri = nyalakan lagi
-                if (otomatis && Date.now() > jedaSampai) {
-                  if (await autoAktif(view)) { mati = 0; percobaan = 0; }
-                  else if (++mati >= 3) {
-                    mati = 0;
-                    if (++percobaan > 3) {                 // jangan pencet terus-terusan
-                      percobaan = 0;
-                      jedaSampai = Date.now() + 600000;
-                      lapor(i, 'AUTO tidak mau nyala, cek manual');
-                    } else {
-                      await bergiliran(box, () => lanjutkan(view, i));
-                    }
-                    return;
-                  }
-                }
-                // Bar HP/XP tidak berubah lama = maintenance atau koneksi macet
-                const potong = await view.capturePage({ x: 0, y: 0,
-                  width: Math.round(view.clientWidth * 0.3), height: Math.round(view.clientHeight * 0.2) });
-                if (potong.isEmpty()) return;
-                const baru = potong.toDataURL();
-                if (baru !== hud) { hud = baru; hudSejak = Date.now(); }
-                else if (otomatis && Date.now() - hudSejak > DIAM_MAKS) {
-                  lapor(i, 'diam 5 menit, dimuat ulang');
-                  muatUlang();
-                }
-              } catch (err) {
-                console.log(err);
-              } finally {
-                sibuk = false;
-              }
-            }, 5000);
-
-            box.querySelector('.s').onclick = (e) => {
-              if (!ready) return;
-              muted = !muted;
-              view.setAudioMuted(muted);
-              e.target.textContent = muted ? 'Suara: mati' : 'Suara: nyala';
-            };
-            box.querySelector('.r').onclick = () => { if (ready) muatUlang(); };
-            box.querySelector('.z').onclick = (e) => {
-              const big = box.classList.toggle('big');
-              e.target.textContent = big ? 'Kecilkan' : 'Perbesar';
-            };
-          }
-          </script>
-          EOF
-      - name: Build
-        shell: bash
-        run: |
-          npm install
-          npx electron-builder --win portable --publish never
-      - uses: actions/upload-artifact@v4
-        with:
-          name: KW5-PC
-          path: dist/*.exe
-          
+              setTimeout(() => view.reload
