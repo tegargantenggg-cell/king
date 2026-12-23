@@ -14,7 +14,7 @@ jobs:
           cat > package.json <<'EOF'
           {
             "name": "kw5",
-            "version": "1.4.0",
+            "version": "1.5.0",
             "description": "Kingdom Wuaze 5 akun",
             "author": "Cain",
             "main": "main.js",
@@ -212,8 +212,32 @@ jobs:
                      diHutan: monster.length >= 20 };
           }
 
+          // AUTO dianggap nyala kalau tombolnya hijau (atau ada tulisan auto attack on)
+          async function autoAktif(view) {
+            if (await view.executeJavaScript(AUTO_NYALA)) return true;
+            const p = await view.executeJavaScript(POSISI_AUTO) ||
+                      { x: view.clientWidth - 121, y: view.clientHeight - 40 };
+            const z = view.getZoomFactor();
+            const potong = await view.capturePage({ x: Math.max(0, Math.round(p.x * z - 14)),
+              y: Math.max(0, Math.round(p.y * z - 14)), width: 28, height: 28 });
+            if (potong.isEmpty()) return true;             // layar tidak terbaca, jangan pencet
+            const img = new Image();
+            img.src = potong.toDataURL();
+            await img.decode();
+            const c = document.createElement('canvas');
+            c.width = img.width; c.height = img.height;
+            const g = c.getContext('2d');
+            g.drawImage(img, 0, 0);
+            const d = g.getImageData(0, 0, c.width, c.height).data;
+            let hijau = 0;
+            for (let k = 0; k < d.length; k += 4) {
+              if (d[k + 1] > 90 && d[k + 1] > d[k] * 1.8 && d[k + 1] > d[k + 2] * 1.2) hijau++;
+            }
+            return hijau > c.width * c.height * 0.25;
+          }
+
           async function nyalakanAuto(view) {
-            if (await view.executeJavaScript(AUTO_NYALA)) return;
+            if (await autoAktif(view)) return;
             const p = await view.executeJavaScript(POSISI_AUTO);
             if (p) await klik(view, p.x, p.y);
             else await klik(view, view.clientWidth - 121, view.clientHeight - 40);
@@ -294,6 +318,7 @@ jobs:
 
             let ready = false, muted = true, sibuk = false, gagalMuat = false;
             let perluLanjut = false, hud = '', hudSejak = Date.now();
+            let mati = 0, percobaan = 0, jedaSampai = 0;
             const fit = () => {
               if (ready) view.setZoomFactor(Math.max(0.4, Math.min(1, view.clientWidth / 1000)));
             };
@@ -338,6 +363,21 @@ jobs:
                   if (otomatis) await bergiliran(box, () => lanjutkan(view, i));
                   perluLanjut = false; hudSejak = Date.now();
                   return;
+                }
+                // AUTO berhenti sendiri = nyalakan lagi
+                if (otomatis && Date.now() > jedaSampai) {
+                  if (await autoAktif(view)) { mati = 0; percobaan = 0; }
+                  else if (++mati >= 3) {
+                    mati = 0;
+                    if (++percobaan > 3) {                 // jangan pencet terus-terusan
+                      percobaan = 0;
+                      jedaSampai = Date.now() + 600000;
+                      lapor(i, 'AUTO tidak mau nyala, cek manual');
+                    } else {
+                      await bergiliran(box, () => lanjutkan(view, i));
+                    }
+                    return;
+                  }
                 }
                 // Bar HP/XP tidak berubah lama = maintenance atau koneksi macet
                 const potong = await view.capturePage({ x: 0, y: 0,
