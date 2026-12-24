@@ -1,4 +1,4 @@
-name: Build APK
+name: Build APK Auto
 on: [push, workflow_dispatch]
 
 jobs:
@@ -24,10 +24,10 @@ jobs:
           mkdir -p app/src/main/java/com/cain/kw3
           cat > settings.gradle <<'EOF'
           pluginManagement {
-              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          repositories { google(); mavenCentral(); gradlePluginPortal() }
           }
           dependencyResolutionManagement {
-              repositories { google(); mavenCentral() }
+          repositories { google(); mavenCentral() }
           }
           rootProject.name = 'KW3'
           include ':app'
@@ -36,101 +36,95 @@ jobs:
           cat > app/build.gradle <<'EOF'
           plugins { id 'com.android.application' version '8.5.2' }
           android {
-              namespace 'com.cain.kw3'
-              compileSdk 34
-              defaultConfig {
-                  applicationId 'com.cain.kw3'
-                  minSdk 26
-                  targetSdk 34
-                  versionCode ${{ github.run_number }}
-                  versionName '1.2'
-              }
-                  signingConfigs {
-                      debug {
-                          storeFile file(System.getenv('HOME') + '/kw3.keystore')
-                          storePassword 'android'
-                          keyAlias 'kw3'
-                          keyPassword 'android'
-                      }
-                  }
-              compileOptions {
-                  sourceCompatibility JavaVersion.VERSION_17
-                  targetCompatibility JavaVersion.VERSION_17
-              }
+          namespace 'com.cain.kw3'
+          compileSdk 34
+          defaultConfig {
+          applicationId 'com.cain.kw3'
+          minSdk 26
+          targetSdk 34
+          versionCode ${{ github.run_number }}
+          versionName '1.3'
+          }
+          signingConfigs {
+          debug {
+          storeFile file(System.getenv('HOME') + '/kw3.keystore')
+          storePassword 'android'
+          keyAlias 'kw3'
+          keyPassword 'android'
+          }
+          }
+          compileOptions {
+          sourceCompatibility JavaVersion.VERSION_17
+          targetCompatibility JavaVersion.VERSION_17
+          }
           }
           dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET"/>
-              <uses-permission android:name="android.permission.WAKE_LOCK"/>
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-              <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
-              <application android:label="KW 3 Akun" android:hardwareAccelerated="true">
-                  <activity android:name=".MainActivity"
-                      android:exported="true"
-                      android:launchMode="singleTask"
-                      android:screenOrientation="sensorLandscape"
-                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
-                      android:windowSoftInputMode="adjustResize"
-                      android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN"/>
-                          <category android:name="android.intent.category.LAUNCHER"/>
-                      </intent-filter>
-                  </activity>
-                  <service android:name=".KeepService"
-                      android:exported="false"
-                      android:foregroundServiceType="specialUse">
-                      <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                          android:value="keep_game_sessions_running"/>
-                  </service>
-              </application>
+          <uses-permission android:name="android.permission.INTERNET"/>
+          <uses-permission android:name="android.permission.WAKE_LOCK"/>
+          <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+          <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+          <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+          <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+          <application android:label="KW 3 Akun" android:hardwareAccelerated="true">
+          <activity android:name=".MainActivity"
+          android:exported="true"
+          android:launchMode="singleTask"
+          android:screenOrientation="sensorLandscape"
+          android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+          android:windowSoftInputMode="adjustResize"
+          android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+          <intent-filter>
+          <action android:name="android.intent.action.MAIN"/>
+          <category android:name="android.intent.category.LAUNCHER"/>
+          </intent-filter>
+          </activity>
+          <service android:name=".KeepService"
+          android:exported="false"
+          android:foregroundServiceType="specialUse">
+          <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+          android:value="keep_game_sessions_running"/>
+          </service>
+          </application>
           </manifest>
           EOF
           cat > app/src/main/java/com/cain/kw3/KeepService.java <<'EOF'
           package com.cain.kw3;
-
           import android.app.*;
           import android.content.Intent;
           import android.os.IBinder;
           import android.os.PowerManager;
-
           public class KeepService extends Service {
-              private PowerManager.WakeLock lock;
-
-              @Override public void onCreate() {
-                  super.onCreate();
-                  NotificationChannel ch = new NotificationChannel("keep", "Game aktif",
-                          NotificationManager.IMPORTANCE_LOW);
-                  getSystemService(NotificationManager.class).createNotificationChannel(ch);
-                  PendingIntent open = PendingIntent.getActivity(this, 0,
-                          new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-                  startForeground(1, new Notification.Builder(this, "keep")
-                          .setContentTitle("KW 3 Akun berjalan")
-                          .setContentText("Ketuk untuk kembali ke game")
-                          .setSmallIcon(android.R.drawable.ic_media_play)
-                          .setContentIntent(open)
-                          .setOngoing(true)
-                          .build());
-                  lock = getSystemService(PowerManager.class)
-                          .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kw3:keep");
-                  lock.acquire();
-              }
-
-              @Override public void onDestroy() {
-                  if (lock != null && lock.isHeld()) lock.release();
-                  super.onDestroy();
-              }
-
-              @Override public IBinder onBind(Intent i) { return null; }
+          private PowerManager.WakeLock lock;
+          @Override public void onCreate() {
+          super.onCreate();
+          NotificationChannel ch = new NotificationChannel("keep", "Game aktif",
+          NotificationManager.IMPORTANCE_LOW);
+          getSystemService(NotificationManager.class).createNotificationChannel(ch);
+          PendingIntent open = PendingIntent.getActivity(this, 0,
+          new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+          startForeground(1, new Notification.Builder(this, "keep")
+          .setContentTitle("KW 3 Akun berjalan")
+          .setContentText("Ketuk untuk kembali ke game")
+          .setSmallIcon(android.R.drawable.ic_media_play)
+          .setContentIntent(open)
+          .setOngoing(true)
+          .build());
+          lock = getSystemService(PowerManager.class)
+          .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kw3:keep");
+          lock.acquire();
+          }
+          @Override public void onDestroy() {
+          if (lock != null && lock.isHeld()) lock.release();
+          super.onDestroy();
+          }
+          @Override public IBinder onBind(Intent i) { return null; }
           }
           EOF
           cat > app/src/main/java/com/cain/kw3/MainActivity.java <<'EOF'
           package com.cain.kw3;
-
           import android.app.Activity;
           import android.app.AlertDialog;
           import android.content.Context;
@@ -142,203 +136,241 @@ jobs:
           import java.util.Collections;
           import android.os.Build;
           import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.os.SystemClock;
           import android.view.*;
           import android.webkit.*;
           import android.widget.*;
           import androidx.webkit.ProfileStore;
           import androidx.webkit.WebViewCompat;
           import androidx.webkit.WebViewFeature;
-
           public class MainActivity extends Activity {
-              private static final String URL = "https://kingdomwuaze.online/play.html";
-              private final WebView[] web = new WebView[3];
-              private final Button[] tab = new Button[3];
-              private FrameLayout stage;
-              private LinearLayout root;
-              private FrameLayout box; /* jendela mungil saat aplikasi ditinggal */
-
-              /* Cadangan timer supaya loop game tetap jalan saat frame tidak digambar */
-              private static final String KEEP_JS =
-                  "(function(){"
-                  /* Sembunyikan tanda bahwa aplikasi ditinggal */
-                    + "Object.defineProperty(document,'hidden',{get:function(){return false;}});"
-                    + "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';}});"
-                    + "document.hasFocus=function(){return true;};"
-                    + "['visibilitychange','webkitvisibilitychange','blur','pagehide','freeze'].forEach(function(e){"
-                    + "window.addEventListener(e,function(v){"
-                    + "if(e!=='blur'||v.target===window)v.stopImmediatePropagation();},true);});"
-                    + "var r=window.requestAnimationFrame.bind(window),"
-                + "c=window.cancelAnimationFrame.bind(window),m={},n=0;"
-                + "window.requestAnimationFrame=function(cb){var id=++n,o={};"
-                + "function run(){if(!m[id])return;delete m[id];c(o.f);clearTimeout(o.t);cb(performance.now());}"
-                + "m[id]=o;o.f=r(run);o.t=setTimeout(run,100);return id;};"
-                + "window.cancelAnimationFrame=function(id){var o=m[id];if(!o)return;"
-                + "delete m[id];c(o.f);clearTimeout(o.t);};})();";
-              private int active = 0;
-
-              /* Game selalu dibuat merasa terlihat, walau aplikasi diminimize */
-              static class AlwaysOnWebView extends WebView {
-                  AlwaysOnWebView(Context c) { super(c); }
-                  @Override protected void onWindowVisibilityChanged(int v) {
-                      super.onWindowVisibilityChanged(View.VISIBLE);
-                  }
-              }
-
-              @Override protected void onCreate(Bundle b) {
-                  super.onCreate(b);
-                  if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                      new AlertDialog.Builder(this)
-                          .setMessage("Perbarui Android System WebView dan Chrome di Play Store, lalu buka lagi.")
-                          .setCancelable(false)
-                          .setPositiveButton("Tutup", (d, w) -> finish())
-                          .show();
-                      return;
-                  }
-                  if (Build.VERSION.SDK_INT >= 33) {
-                      requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-                  }
-                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-
-                  root = new LinearLayout(this);
-                  root.setBackgroundColor(Color.BLACK);
-                  LinearLayout bar = new LinearLayout(this);
-                  bar.setOrientation(LinearLayout.VERTICAL);
-                  bar.setGravity(Gravity.CENTER);
-                  stage = new FrameLayout(this);
-                  int w = (int) (44 * getResources().getDisplayMetrics().density);
-                  root.addView(bar, new LinearLayout.LayoutParams(w, -1));
-                  root.addView(stage, new LinearLayout.LayoutParams(0, -1, 1));
-
-                  for (int i = 0; i < 3; i++) {
-                      final int n = i;
-                      tab[i] = button(bar, String.valueOf(i + 1), v -> show(n));
-                  }
-                  button(bar, "\u21BB", v -> web[active].reload());
-                  button(bar, "\u2715", v -> confirmExit());
-
-                  setContentView(root);
-                  for (int i = 0; i < 3; i++) createWeb(i);
-                  show(0);
-                  startForegroundService(new Intent(this, KeepService.class));
-                  askOverlay();
-              }
-
-              private void askOverlay() {
-                  if (Settings.canDrawOverlays(this)) return;
-                  new AlertDialog.Builder(this)
-                      .setMessage("Supaya auto tetap jalan saat keluar aplikasi, izinkan 'Tampil di atas aplikasi lain' untuk KW 3 Akun.")
-                      .setPositiveButton("Buka pengaturan", (d, w) -> startActivity(new Intent(
-                              Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                              Uri.parse("package:" + getPackageName()))))
-                      .setNegativeButton("Nanti", null)
-                      .show();
-              }
-
-              private WindowManager overlayManager() {
-                  return (WindowManager) getApplicationContext().getSystemService(Context.WINDOW_SERVICE);
-              }
-
-              /* Saat ditinggal, game dipindah ke jendela 1x1 piksel dengan ukuran asli */
-              @Override protected void onStop() {
-                  super.onStop();
-                  if (isFinishing() || stage == null || box != null || !Settings.canDrawOverlays(this)) return;
-                  int w = stage.getWidth(), h = stage.getHeight();
-                  if (w == 0 || h == 0) return;
-                  root.removeView(stage);
-                  box = new FrameLayout(this);
-                  box.addView(stage, new FrameLayout.LayoutParams(w, h));
-                  overlayManager().addView(box, new WindowManager.LayoutParams(1, 1,
-                          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                                  | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                                  | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-                          PixelFormat.TRANSLUCENT));
-              }
-
-              @Override protected void onStart() {
-                  super.onStart();
-                  if (box == null) return;
-                  removeBox();
-                  root.addView(stage, new LinearLayout.LayoutParams(0, -1, 1));
-                  show(active);
-              }
-
-              private void removeBox() {
-                  if (box == null) return;
-                  box.removeView(stage);
-                  overlayManager().removeViewImmediate(box);
-                  box = null;
-              }
-
-              private Button button(LinearLayout bar, String text, View.OnClickListener l) {
-                  Button b = new Button(this);
-                  b.setText(text);
-                  b.setTextColor(Color.WHITE);
-                  b.setBackgroundColor(Color.DKGRAY);
-                  b.setPadding(0, 0, 0, 0);
-                  b.setMinWidth(0);
-                  b.setMinimumWidth(0);
-                  b.setOnClickListener(l);
-                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
-                  p.setMargins(2, 3, 2, 3);
-                  bar.addView(b, p);
-                  return b;
-              }
-
-              private void createWeb(int i) {
-                  WebView v = new AlwaysOnWebView(this);
-                  String name = "akun" + (i + 1);
-                  ProfileStore.getInstance().getOrCreateProfile(name);
-                  WebViewCompat.setProfile(v, name); /* harus sebelum dipakai */
-                  WebSettings s = v.getSettings();
-                  s.setJavaScriptEnabled(true);
-                  s.setDomStorageEnabled(true);
-                  s.setDatabaseEnabled(true);
-                  s.setMediaPlaybackRequiresUserGesture(false);
-                  v.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
-                  v.setWebChromeClient(new WebChromeClient());
-                  v.setWebViewClient(new WebViewClient() {
-                      @Override public boolean onRenderProcessGone(WebView dead, RenderProcessGoneDetail d) {
-                          stage.removeView(dead);
-                          dead.destroy();
-                          stage.post(() -> { createWeb(i); show(active); });
-                          return true;
-                      }
-                  });
-                  if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                      WebViewCompat.addDocumentStartJavaScript(v, KEEP_JS, Collections.singleton("*"));
-                  }
-                  web[i] = v;
-                  stage.addView(v, new FrameLayout.LayoutParams(-1, -1));
-                  v.loadUrl(URL);
-              }
-
-              /* Semua tetap VISIBLE, yang dipilih hanya dipindah ke depan */
-              private void show(int n) {
-                  active = n;
-                  web[n].bringToFront();
-                  web[n].requestFocus();
-                  for (int i = 0; i < 3; i++) {
-                      tab[i].setBackgroundColor(i == n ? Color.rgb(200, 140, 20) : Color.DKGRAY);
-                  }
-              }
-
-              private void confirmExit() {
-                  new AlertDialog.Builder(this)
-                      .setMessage("Tutup semua akun? Auto akan berhenti.")
-                      .setPositiveButton("Tutup", (d, w) -> finishAndRemoveTask())
-                      .setNegativeButton("Batal", null)
-                      .show();
-              }
-
-              @Override public void onBackPressed() { moveTaskToBack(true); }
-
-              @Override protected void onDestroy() {
-                  stopService(new Intent(this, KeepService.class));
-                  removeBox();
-                  for (WebView v : web) if (v != null) v.destroy();
-                  super.onDestroy();
-              }
+          private static final String URL = "https://kingdomwuaze.online/play.html";
+          private final WebView[] web = new WebView[3];
+          private final Button[] tab = new Button[3];
+          private FrameLayout stage;
+          private LinearLayout root;
+          private FrameLayout box; /* jendela mungil saat aplikasi ditinggal */
+          /* Cadangan timer supaya loop game tetap jalan saat frame tidak digambar */
+          private static final String KEEP_JS =
+          "(function(){"
+          /* Sembunyikan tanda bahwa aplikasi ditinggal */
+          + "Object.defineProperty(document,'hidden',{get:function(){return false;}});"
+          + "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';}});"
+          + "document.hasFocus=function(){return true;};"
+          + "['visibilitychange','webkitvisibilitychange','blur','pagehide','freeze'].forEach(function(e){"
+          + "window.addEventListener(e,function(v){"
+          + "if(e!=='blur'||v.target===window)v.stopImmediatePropagation();},true);});"
+          + "var r=window.requestAnimationFrame.bind(window),"
+          + "c=window.cancelAnimationFrame.bind(window),m={},n=0;"
+          + "window.requestAnimationFrame=function(cb){var id=++n,o={};"
+          + "function run(){if(!m[id])return;delete m[id];c(o.f);clearTimeout(o.t);cb(performance.now());}"
+          + "m[id]=o;o.f=r(run);o.t=setTimeout(run,100);return id;};"
+          + "window.cancelAnimationFrame=function(id){var o=m[id];if(!o)return;"
+          + "delete m[id];c(o.f);clearTimeout(o.t);};})();";
+          private int active = 0;
+          /* Nyalakan AUTO lagi setelah mati atau setelah cooldown habis */
+          private static final String CEK_AUTO =
+          "(function(){var a=[].slice.call(document.querySelectorAll('button,a,div,span,p'));"
+          + "function f(re){return a.find(function(e){return re.test((e.textContent||'').trim())"
+          + "&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';});}"
+          + "if(f(/^auto (attack|hunt) on$/i))return 'on';"
+          + "var b=f(/^auto$/i);if(!b)return '';var r=b.getBoundingClientRect();"
+          + "return ((r.left+r.width/2)/innerWidth)+','+((r.top+r.height/2)/innerHeight);})()";
+          private final Handler jam = new Handler(Looper.getMainLooper());
+          private final long[] cobaLagi = new long[3];
+          private final int[] mati = new int[3];
+          private boolean autoOtomatis = true;
+          private Button tombolAuto;
+          private final Runnable periksa = new Runnable() {
+          @Override public void run() {
+          for (int i = 0; i < 3; i++) cekAuto(i);
+          jam.postDelayed(this, 10000);
+          }
+          };
+          private void cekAuto(final int i) {
+          final WebView v = web[i];
+          if (!autoOtomatis || v == null || SystemClock.uptimeMillis() < cobaLagi[i]) return;
+          v.evaluateJavascript(CEK_AUTO, hasil -> {
+          String t = hasil == null ? "" : hasil.replace("\"", "");
+          int koma = t.indexOf(',');
+          if (koma < 0 || web[i] != v) { mati[i] = 0; return; }
+          if (++mati[i] < 2) return;   /* dua kali terbaca mati baru ditekan */
+          mati[i] = 0;
+          /* kalau gagal (masih cooldown), coba lagi 2 menit kemudian */
+          cobaLagi[i] = SystemClock.uptimeMillis() + 120000;
+          sentuh(v, Float.parseFloat(t.substring(0, koma)) * v.getWidth(),
+          Float.parseFloat(t.substring(koma + 1)) * v.getHeight());
+          });
+          }
+          private void sentuh(final WebView v, final float x, final float y) {
+          final long mulai = SystemClock.uptimeMillis();
+          MotionEvent turun = MotionEvent.obtain(mulai, mulai, MotionEvent.ACTION_DOWN, x, y, 0);
+          v.dispatchTouchEvent(turun);
+          turun.recycle();
+          jam.postDelayed(() -> {
+          MotionEvent naik = MotionEvent.obtain(mulai, SystemClock.uptimeMillis(),
+          MotionEvent.ACTION_UP, x, y, 0);
+          v.dispatchTouchEvent(naik);
+          naik.recycle();
+          }, 150);
+          }
+          /* Game selalu dibuat merasa terlihat, walau aplikasi diminimize */
+          static class AlwaysOnWebView extends WebView {
+          AlwaysOnWebView(Context c) { super(c); }
+          @Override protected void onWindowVisibilityChanged(int v) {
+          super.onWindowVisibilityChanged(View.VISIBLE);
+          }
+          }
+          @Override protected void onCreate(Bundle b) {
+          super.onCreate(b);
+          if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+          new AlertDialog.Builder(this)
+          .setMessage("Perbarui Android System WebView dan Chrome di Play Store, lalu buka lagi.")
+          .setCancelable(false)
+          .setPositiveButton("Tutup", (d, w) -> finish())
+          .show();
+          return;
+          }
+          if (Build.VERSION.SDK_INT >= 33) {
+          requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+          }
+          getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+          root = new LinearLayout(this);
+          root.setBackgroundColor(Color.BLACK);
+          LinearLayout bar = new LinearLayout(this);
+          bar.setOrientation(LinearLayout.VERTICAL);
+          bar.setGravity(Gravity.CENTER);
+          stage = new FrameLayout(this);
+          int w = (int) (44 * getResources().getDisplayMetrics().density);
+          root.addView(bar, new LinearLayout.LayoutParams(w, -1));
+          root.addView(stage, new LinearLayout.LayoutParams(0, -1, 1));
+          for (int i = 0; i < 3; i++) {
+          final int n = i;
+          tab[i] = button(bar, String.valueOf(i + 1), v -> show(n));
+          }
+          tombolAuto = button(bar, "A", v -> {
+          autoOtomatis = !autoOtomatis;
+          tombolAuto.setBackgroundColor(autoOtomatis ? Color.rgb(40, 140, 60) : Color.DKGRAY);
+          });
+          tombolAuto.setBackgroundColor(Color.rgb(40, 140, 60));
+          button(bar, "\u21BB", v -> web[active].reload());
+          button(bar, "\u2715", v -> confirmExit());
+          setContentView(root);
+          for (int i = 0; i < 3; i++) createWeb(i);
+          show(0);
+          jam.postDelayed(periksa, 20000);
+          startForegroundService(new Intent(this, KeepService.class));
+          askOverlay();
+          }
+          private void askOverlay() {
+          if (Settings.canDrawOverlays(this)) return;
+          new AlertDialog.Builder(this)
+          .setMessage("Supaya auto tetap jalan saat keluar aplikasi, izinkan 'Tampil di atas aplikasi lain' untuk KW 3 Akun.")
+          .setPositiveButton("Buka pengaturan", (d, w) -> startActivity(new Intent(
+          Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+          Uri.parse("package:" + getPackageName()))))
+          .setNegativeButton("Nanti", null)
+          .show();
+          }
+          private WindowManager overlayManager() {
+          return (WindowManager) getApplicationContext().getSystemService(Context.WINDOW_SERVICE);
+          }
+          /* Saat ditinggal, game dipindah ke jendela 1x1 piksel dengan ukuran asli */
+          @Override protected void onStop() {
+          super.onStop();
+          if (isFinishing() || stage == null || box != null || !Settings.canDrawOverlays(this)) return;
+          int w = stage.getWidth(), h = stage.getHeight();
+          if (w == 0 || h == 0) return;
+          root.removeView(stage);
+          box = new FrameLayout(this);
+          box.addView(stage, new FrameLayout.LayoutParams(w, h));
+          overlayManager().addView(box, new WindowManager.LayoutParams(1, 1,
+          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+          | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+          | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+          PixelFormat.TRANSLUCENT));
+          }
+          @Override protected void onStart() {
+          super.onStart();
+          if (box == null) return;
+          removeBox();
+          root.addView(stage, new LinearLayout.LayoutParams(0, -1, 1));
+          show(active);
+          }
+          private void removeBox() {
+          if (box == null) return;
+          box.removeView(stage);
+          overlayManager().removeViewImmediate(box);
+          box = null;
+          }
+          private Button button(LinearLayout bar, String text, View.OnClickListener l) {
+          Button b = new Button(this);
+          b.setText(text);
+          b.setTextColor(Color.WHITE);
+          b.setBackgroundColor(Color.DKGRAY);
+          b.setPadding(0, 0, 0, 0);
+          b.setMinWidth(0);
+          b.setMinimumWidth(0);
+          b.setOnClickListener(l);
+          LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
+          p.setMargins(2, 3, 2, 3);
+          bar.addView(b, p);
+          return b;
+          }
+          private void createWeb(int i) {
+          WebView v = new AlwaysOnWebView(this);
+          String name = "akun" + (i + 1);
+          ProfileStore.getInstance().getOrCreateProfile(name);
+          WebViewCompat.setProfile(v, name); /* harus sebelum dipakai */
+          WebSettings s = v.getSettings();
+          s.setJavaScriptEnabled(true);
+          s.setDomStorageEnabled(true);
+          s.setDatabaseEnabled(true);
+          s.setMediaPlaybackRequiresUserGesture(false);
+          v.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
+          v.setWebChromeClient(new WebChromeClient());
+          v.setWebViewClient(new WebViewClient() {
+          @Override public boolean onRenderProcessGone(WebView dead, RenderProcessGoneDetail d) {
+          stage.removeView(dead);
+          dead.destroy();
+          stage.post(() -> { createWeb(i); show(active); });
+          return true;
+          }
+          });
+          if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+          WebViewCompat.addDocumentStartJavaScript(v, KEEP_JS, Collections.singleton("*"));
+          }
+          web[i] = v;
+          stage.addView(v, new FrameLayout.LayoutParams(-1, -1));
+          v.loadUrl(URL);
+          }
+          /* Semua tetap VISIBLE, yang dipilih hanya dipindah ke depan */
+          private void show(int n) {
+          active = n;
+          web[n].bringToFront();
+          web[n].requestFocus();
+          for (int i = 0; i < 3; i++) {
+          tab[i].setBackgroundColor(i == n ? Color.rgb(200, 140, 20) : Color.DKGRAY);
+          }
+          }
+          private void confirmExit() {
+          new AlertDialog.Builder(this)
+          .setMessage("Tutup semua akun? Auto akan berhenti.")
+          .setPositiveButton("Tutup", (d, w) -> finishAndRemoveTask())
+          .setNegativeButton("Batal", null)
+          .show();
+          }
+          @Override public void onBackPressed() { moveTaskToBack(true); }
+          @Override protected void onDestroy() {
+          jam.removeCallbacks(periksa);
+          stopService(new Intent(this, KeepService.class));
+          removeBox();
+          for (WebView v : web) if (v != null) v.destroy();
+          super.onDestroy();
+          }
           }
           EOF
       - name: Build
