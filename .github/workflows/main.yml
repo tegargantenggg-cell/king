@@ -43,7 +43,7 @@ jobs:
           minSdk 26
           targetSdk 34
           versionCode ${{ github.run_number }}
-          versionName '1.4'
+          versionName '1.5'
           }
           signingConfigs {
           debug {
@@ -176,11 +176,13 @@ jobs:
           + "function f(re){return a.find(function(e){return re.test((e.textContent||'').trim())"
           + "&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';});}"
           + "if(f(/^auto (attack|hunt) on$/i))return 'on';"
-          + "var b=f(/^auto$/i);if(!b)return '';var r=b.getBoundingClientRect();"
-          + "return ((r.left+r.width/2)/innerWidth)+','+((r.top+r.height/2)/innerHeight);})()";
+          + "var b=f(/^auto[^a-z]*$/i);if(!b)return '';var r=b.getBoundingClientRect();"
+          + "return ((r.left+r.width/2)/innerWidth)+','+((r.top+r.height/2)/innerHeight)"
+          + "+','+b.textContent.replace(/[^0-9]/g,'');})()";
           private final Handler jam = new Handler(Looper.getMainLooper());
           private final long[] cobaLagi = new long[3];
           private final int[] mati = new int[3];
+          private final String[] angka = new String[3];
           private boolean autoOtomatis = true;
           private Button tombolAuto;
           private final Runnable periksa = new Runnable() {
@@ -194,14 +196,16 @@ jobs:
           if (!autoOtomatis || v == null || SystemClock.uptimeMillis() < cobaLagi[i]) return;
           v.evaluateJavascript(CEK_AUTO, hasil -> {
           String t = hasil == null ? "" : hasil.replace("\"", "");
-          int koma = t.indexOf(',');
-          if (koma < 0 || web[i] != v) { mati[i] = 0; return; }
-          if (++mati[i] < 2) return;   /* dua kali terbaca mati baru ditekan */
+          String[] p = t.split(",", -1);
+          if (p.length < 3 || web[i] != v) { mati[i] = 0; angka[i] = null; return; }
+          /* angka berubah = AUTO sedang jalan atau cooldown, jangan ditekan */
+          if (!p[2].equals(angka[i])) { angka[i] = p[2]; mati[i] = 0; return; }
+          if (++mati[i] < 2) return;
           mati[i] = 0;
           /* kalau gagal (masih cooldown), coba lagi 2 menit kemudian */
-          cobaLagi[i] = SystemClock.uptimeMillis() + 120000;
-          sentuh(v, Float.parseFloat(t.substring(0, koma)) * v.getWidth(),
-          Float.parseFloat(t.substring(koma + 1)) * v.getHeight());
+          cobaLagi[i] = SystemClock.uptimeMillis() + 60000;
+          sentuh(v, Float.parseFloat(p[0]) * v.getWidth(),
+          Float.parseFloat(p[1]) * v.getHeight());
           });
           }
           private void diagnosa() {
