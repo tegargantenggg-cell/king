@@ -1,401 +1,227 @@
 name: Build APK Auto
-on: [push, workflow_dispatch]
-
+'on':
+- push
+- workflow_dispatch
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
-      - uses: actions/cache@v4
-        with:
-          path: ~/kw3.keystore
-          key: kw3-keystore-v1
-      - name: Siapkan kunci tanda tangan
-        run: |
-          [ -f "$HOME/kw3.keystore" ] || keytool -genkeypair -keystore "$HOME/kw3.keystore" -storetype PKCS12 -storepass android -keypass android -alias kw3 -keyalg RSA -keysize 2048 -validity 10000 -dname CN=KW3
-      - name: Tulis proyek
-        run: |
-          mkdir -p app/src/main/java/com/cain/kw3
-          cat > settings.gradle <<'EOF'
-          pluginManagement {
-          repositories { google(); mavenCentral(); gradlePluginPortal() }
-          }
-          dependencyResolutionManagement {
-          repositories { google(); mavenCentral() }
-          }
-          rootProject.name = 'KW3'
-          include ':app'
-          EOF
-          echo 'android.useAndroidX=true' > gradle.properties
-          cat > app/build.gradle <<'EOF'
-          plugins { id 'com.android.application' version '8.5.2' }
-          android {
-          namespace 'com.cain.kw3'
-          compileSdk 34
-          defaultConfig {
-          applicationId 'com.cain.kw3'
-          minSdk 26
-          targetSdk 34
-          versionCode ${{ github.run_number }}
-          versionName '1.5'
-          }
-          signingConfigs {
-          debug {
-          storeFile file(System.getenv('HOME') + '/kw3.keystore')
-          storePassword 'android'
-          keyAlias 'kw3'
-          keyPassword 'android'
-          }
-          }
-          compileOptions {
-          sourceCompatibility JavaVersion.VERSION_17
-          targetCompatibility JavaVersion.VERSION_17
-          }
-          }
-          dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
-          EOF
-          cat > app/src/main/AndroidManifest.xml <<'EOF'
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-          <uses-permission android:name="android.permission.INTERNET"/>
-          <uses-permission android:name="android.permission.WAKE_LOCK"/>
-          <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
-          <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
-          <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-          <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
-          <application android:label="KW 3 Akun" android:hardwareAccelerated="true">
-          <activity android:name=".MainActivity"
-          android:exported="true"
-          android:launchMode="singleTask"
-          android:screenOrientation="sensorLandscape"
-          android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
-          android:windowSoftInputMode="adjustResize"
-          android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
-          <intent-filter>
-          <action android:name="android.intent.action.MAIN"/>
-          <category android:name="android.intent.category.LAUNCHER"/>
-          </intent-filter>
-          </activity>
-          <service android:name=".KeepService"
-          android:exported="false"
-          android:foregroundServiceType="specialUse">
-          <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-          android:value="keep_game_sessions_running"/>
-          </service>
-          </application>
-          </manifest>
-          EOF
-          cat > app/src/main/java/com/cain/kw3/KeepService.java <<'EOF'
-          package com.cain.kw3;
-          import android.app.*;
-          import android.content.Intent;
-          import android.os.IBinder;
-          import android.os.PowerManager;
-          public class KeepService extends Service {
-          private PowerManager.WakeLock lock;
-          @Override public void onCreate() {
-          super.onCreate();
-          NotificationChannel ch = new NotificationChannel("keep", "Game aktif",
-          NotificationManager.IMPORTANCE_LOW);
-          getSystemService(NotificationManager.class).createNotificationChannel(ch);
-          PendingIntent open = PendingIntent.getActivity(this, 0,
-          new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-          startForeground(1, new Notification.Builder(this, "keep")
-          .setContentTitle("KW 3 Akun berjalan")
-          .setContentText("Ketuk untuk kembali ke game")
-          .setSmallIcon(android.R.drawable.ic_media_play)
-          .setContentIntent(open)
-          .setOngoing(true)
-          .build());
-          lock = getSystemService(PowerManager.class)
-          .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kw3:keep");
-          lock.acquire();
-          }
-          @Override public void onDestroy() {
-          if (lock != null && lock.isHeld()) lock.release();
-          super.onDestroy();
-          }
-          @Override public IBinder onBind(Intent i) { return null; }
-          }
-          EOF
-          cat > app/src/main/java/com/cain/kw3/MainActivity.java <<'EOF'
-          package com.cain.kw3;
-          import android.app.Activity;
-          import android.app.AlertDialog;
-          import android.content.Context;
-          import android.content.Intent;
-          import android.graphics.Color;
-          import android.graphics.PixelFormat;
-          import android.net.Uri;
-          import android.provider.Settings;
-          import java.util.Collections;
-          import android.os.Build;
-          import android.os.Bundle;
-          import android.os.Handler;
-          import android.os.Looper;
-          import android.os.SystemClock;
-          import android.view.*;
-          import android.webkit.*;
-          import android.widget.*;
-          import androidx.webkit.ProfileStore;
-          import androidx.webkit.WebViewCompat;
-          import androidx.webkit.WebViewFeature;
-          public class MainActivity extends Activity {
-          private static final String URL = "https://kingdomwuaze.online/play.html";
-          private final WebView[] web = new WebView[3];
-          private final Button[] tab = new Button[3];
-          private FrameLayout stage;
-          private LinearLayout root;
-          private FrameLayout box; /* jendela mungil saat aplikasi ditinggal */
-          /* Cadangan timer supaya loop game tetap jalan saat frame tidak digambar */
-          private static final String KEEP_JS =
-          "(function(){"
-          /* Sembunyikan tanda bahwa aplikasi ditinggal */
-          + "Object.defineProperty(document,'hidden',{get:function(){return false;}});"
-          + "Object.defineProperty(document,'visibilityState',{get:function(){return 'visible';}});"
-          + "document.hasFocus=function(){return true;};"
-          + "['visibilitychange','webkitvisibilitychange','blur','pagehide','freeze'].forEach(function(e){"
-          + "window.addEventListener(e,function(v){"
-          + "if(e!=='blur'||v.target===window)v.stopImmediatePropagation();},true);});"
-          + "var r=window.requestAnimationFrame.bind(window),"
-          + "c=window.cancelAnimationFrame.bind(window),m={},n=0;"
-          + "window.requestAnimationFrame=function(cb){var id=++n,o={};"
-          + "function run(){if(!m[id])return;delete m[id];c(o.f);clearTimeout(o.t);cb(performance.now());}"
-          + "m[id]=o;o.f=r(run);o.t=setTimeout(run,100);return id;};"
-          + "window.cancelAnimationFrame=function(id){var o=m[id];if(!o)return;"
-          + "delete m[id];c(o.f);clearTimeout(o.t);};})();";
-          private int active = 0;
-          /* Nyalakan AUTO lagi setelah mati atau setelah cooldown habis */
-          private static final String CEK_AUTO =
-          "(function(){var a=[].slice.call(document.querySelectorAll('button,a,div,span,p'));"
-          + "function f(re){return a.find(function(e){return re.test((e.textContent||'').trim())"
-          + "&&e.getClientRects().length&&getComputedStyle(e).visibility!=='hidden';});}"
-          + "if(f(/^auto (attack|hunt) on$/i))return 'on';"
-          + "var b=f(/^auto[^a-z]*$/i);if(!b)return '';var r=b.getBoundingClientRect();"
-          + "return ((r.left+r.width/2)/innerWidth)+','+((r.top+r.height/2)/innerHeight)"
-          + "+','+b.textContent.replace(/[^0-9]/g,'');})()";
-          private final Handler jam = new Handler(Looper.getMainLooper());
-          private final long[] cobaLagi = new long[3];
-          private final int[] mati = new int[3];
-          private final String[] angka = new String[3];
-          private boolean autoOtomatis = true;
-          private Button tombolAuto;
-          private final Runnable periksa = new Runnable() {
-          @Override public void run() {
-          for (int i = 0; i < 3; i++) cekAuto(i);
-          jam.postDelayed(this, 10000);
-          }
-          };
-          private void cekAuto(final int i) {
-          final WebView v = web[i];
-          if (!autoOtomatis || v == null || SystemClock.uptimeMillis() < cobaLagi[i]) return;
-          v.evaluateJavascript(CEK_AUTO, hasil -> {
-          String t = hasil == null ? "" : hasil.replace("\"", "");
-          String[] p = t.split(",", -1);
-          if (p.length < 3 || web[i] != v) { mati[i] = 0; angka[i] = null; return; }
-          /* angka berubah = AUTO sedang jalan atau cooldown, jangan ditekan */
-          if (!p[2].equals(angka[i])) { angka[i] = p[2]; mati[i] = 0; return; }
-          if (++mati[i] < 2) return;
-          mati[i] = 0;
-          /* kalau gagal (masih cooldown), coba lagi 2 menit kemudian */
-          cobaLagi[i] = SystemClock.uptimeMillis() + 60000;
-          sentuh(v, Float.parseFloat(p[0]) * v.getWidth(),
-          Float.parseFloat(p[1]) * v.getHeight());
-          });
-          }
-          private void diagnosa() {
-          final int n = active;
-          String js = "(function(){return [].slice.call(document.querySelectorAll('button,a,div,span,p'))"
-          + ".filter(function(e){var t=(e.textContent||'').trim();return t.length<30&&/auto/i.test(t);})"
-          + ".map(function(e){var r=e.getBoundingClientRect();return e.tagName+' ['+e.textContent.trim()+'] '"
-          + "+Math.round(r.left)+','+Math.round(r.top)+' '+Math.round(r.width)+'x'+Math.round(r.height);})"
-          + ".join(' | ')+' || layar '+innerWidth+'x'+innerHeight;})()";
-          web[n].evaluateJavascript(js, daftar -> web[n].evaluateJavascript(CEK_AUTO, hasil ->
-          new AlertDialog.Builder(this)
-          .setTitle("Akun " + (n + 1))
-          .setMessage("Hasil: " + hasil + "\n\n" + daftar)
-          .setPositiveButton("OK", null)
-          .show()));
-          }
-          private void sentuh(final WebView v, final float x, final float y) {
-          final long mulai = SystemClock.uptimeMillis();
-          MotionEvent turun = MotionEvent.obtain(mulai, mulai, MotionEvent.ACTION_DOWN, x, y, 0);
-          v.dispatchTouchEvent(turun);
-          turun.recycle();
-          jam.postDelayed(() -> {
-          MotionEvent naik = MotionEvent.obtain(mulai, SystemClock.uptimeMillis(),
-          MotionEvent.ACTION_UP, x, y, 0);
-          v.dispatchTouchEvent(naik);
-          naik.recycle();
-          }, 150);
-          }
-          /* Game selalu dibuat merasa terlihat, walau aplikasi diminimize */
-          static class AlwaysOnWebView extends WebView {
-          AlwaysOnWebView(Context c) { super(c); }
-          @Override protected void onWindowVisibilityChanged(int v) {
-          super.onWindowVisibilityChanged(View.VISIBLE);
-          }
-          }
-          @Override protected void onCreate(Bundle b) {
-          super.onCreate(b);
-          if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-          new AlertDialog.Builder(this)
-          .setMessage("Perbarui Android System WebView dan Chrome di Play Store, lalu buka lagi.")
-          .setCancelable(false)
-          .setPositiveButton("Tutup", (d, w) -> finish())
-          .show();
-          return;
-          }
-          if (Build.VERSION.SDK_INT >= 33) {
-          requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
-          }
-          getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-          root = new LinearLayout(this);
-          root.setBackgroundColor(Color.BLACK);
-          LinearLayout bar = new LinearLayout(this);
-          bar.setOrientation(LinearLayout.VERTICAL);
-          bar.setGravity(Gravity.CENTER);
-          stage = new FrameLayout(this);
-          int w = (int) (44 * getResources().getDisplayMetrics().density);
-          root.addView(bar, new LinearLayout.LayoutParams(w, -1));
-          root.addView(stage, new LinearLayout.LayoutParams(0, -1, 1));
-          for (int i = 0; i < 3; i++) {
-          final int n = i;
-          tab[i] = button(bar, String.valueOf(i + 1), v -> show(n));
-          }
-          tombolAuto = button(bar, "A", v -> {
-          autoOtomatis = !autoOtomatis;
-          tombolAuto.setBackgroundColor(autoOtomatis ? Color.rgb(40, 140, 60) : Color.DKGRAY);
-          });
-          tombolAuto.setBackgroundColor(Color.rgb(40, 140, 60));
-          tombolAuto.setOnLongClickListener(x -> { diagnosa(); return true; });
-          button(bar, "\u21BB", v -> web[active].reload());
-          button(bar, "\u2715", v -> confirmExit());
-          setContentView(root);
-          for (int i = 0; i < 3; i++) createWeb(i);
-          show(0);
-          jam.postDelayed(periksa, 20000);
-          startForegroundService(new Intent(this, KeepService.class));
-          askOverlay();
-          }
-          private void askOverlay() {
-          if (Settings.canDrawOverlays(this)) return;
-          new AlertDialog.Builder(this)
-          .setMessage("Supaya auto tetap jalan saat keluar aplikasi, izinkan 'Tampil di atas aplikasi lain' untuk KW 3 Akun.")
-          .setPositiveButton("Buka pengaturan", (d, w) -> startActivity(new Intent(
-          Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-          Uri.parse("package:" + getPackageName()))))
-          .setNegativeButton("Nanti", null)
-          .show();
-          }
-          private WindowManager overlayManager() {
-          return (WindowManager) getApplicationContext().getSystemService(Context.WINDOW_SERVICE);
-          }
-          /* Saat ditinggal, game dipindah ke jendela 1x1 piksel dengan ukuran asli */
-          @Override protected void onStop() {
-          super.onStop();
-          if (isFinishing() || stage == null || box != null || !Settings.canDrawOverlays(this)) return;
-          int w = stage.getWidth(), h = stage.getHeight();
-          if (w == 0 || h == 0) return;
-          root.removeView(stage);
-          box = new FrameLayout(this);
-          box.addView(stage, new FrameLayout.LayoutParams(w, h));
-          overlayManager().addView(box, new WindowManager.LayoutParams(1, 1,
-          WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-          | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-          | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-          PixelFormat.TRANSLUCENT));
-          }
-          @Override protected void onStart() {
-          super.onStart();
-          if (box == null) return;
-          removeBox();
-          root.addView(stage, new LinearLayout.LayoutParams(0, -1, 1));
-          show(active);
-          }
-          private void removeBox() {
-          if (box == null) return;
-          box.removeView(stage);
-          overlayManager().removeViewImmediate(box);
-          box = null;
-          }
-          private Button button(LinearLayout bar, String text, View.OnClickListener l) {
-          Button b = new Button(this);
-          b.setText(text);
-          b.setTextColor(Color.WHITE);
-          b.setBackgroundColor(Color.DKGRAY);
-          b.setPadding(0, 0, 0, 0);
-          b.setMinWidth(0);
-          b.setMinimumWidth(0);
-          b.setOnClickListener(l);
-          LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
-          p.setMargins(2, 3, 2, 3);
-          bar.addView(b, p);
-          return b;
-          }
-          private void createWeb(int i) {
-          WebView v = new AlwaysOnWebView(this);
-          String name = "akun" + (i + 1);
-          ProfileStore.getInstance().getOrCreateProfile(name);
-          WebViewCompat.setProfile(v, name); /* harus sebelum dipakai */
-          WebSettings s = v.getSettings();
-          s.setJavaScriptEnabled(true);
-          s.setDomStorageEnabled(true);
-          s.setDatabaseEnabled(true);
-          s.setMediaPlaybackRequiresUserGesture(false);
-          v.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
-          v.setWebChromeClient(new WebChromeClient());
-          v.setWebViewClient(new WebViewClient() {
-          @Override public boolean onRenderProcessGone(WebView dead, RenderProcessGoneDetail d) {
-          stage.removeView(dead);
-          dead.destroy();
-          stage.post(() -> { createWeb(i); show(active); });
-          return true;
-          }
-          });
-          if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-          WebViewCompat.addDocumentStartJavaScript(v, KEEP_JS, Collections.singleton("*"));
-          }
-          web[i] = v;
-          stage.addView(v, new FrameLayout.LayoutParams(-1, -1));
-          v.loadUrl(URL);
-          }
-          /* Semua tetap VISIBLE, yang dipilih hanya dipindah ke depan */
-          private void show(int n) {
-          active = n;
-          web[n].bringToFront();
-          web[n].requestFocus();
-          for (int i = 0; i < 3; i++) {
-          tab[i].setBackgroundColor(i == n ? Color.rgb(200, 140, 20) : Color.DKGRAY);
-          }
-          }
-          private void confirmExit() {
-          new AlertDialog.Builder(this)
-          .setMessage("Tutup semua akun? Auto akan berhenti.")
-          .setPositiveButton("Tutup", (d, w) -> finishAndRemoveTask())
-          .setNegativeButton("Batal", null)
-          .show();
-          }
-          @Override public void onBackPressed() { moveTaskToBack(true); }
-          @Override protected void onDestroy() {
-          jam.removeCallbacks(periksa);
-          stopService(new Intent(this, KeepService.class));
-          removeBox();
-          for (WebView v : web) if (v != null) v.destroy();
-          super.onDestroy();
-          }
-          }
-          EOF
-      - name: Build
-        run: gradle :app:assembleDebug --no-daemon
-      - uses: actions/upload-artifact@v4
-        with:
-          name: KW3-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: gradle/actions/setup-gradle@v4
+      with:
+        gradle-version: '8.7'
+    - uses: actions/cache@v4
+      with:
+        path: ~/kw3.keystore
+        key: kw3-keystore-v1
+    - name: Siapkan kunci tanda tangan
+      run: |
+        [ -f "$HOME/kw3.keystore" ] || keytool -genkeypair -keystore "$HOME/kw3.keystore" -storetype PKCS12 -storepass android -keypass android -alias kw3 -keyalg RSA -keysize 2048 -validity 10000 -dname CN=KW3
+    - name: Tulis proyek
+      run: |
+        mkdir -p app/src/main/java/com/cain/kw3
+        cat > settings.gradle <<'EOF'
+        pluginManagement {
+        repositories { google(); mavenCentral(); gradlePluginPortal() }
+        }
+        dependencyResolutionManagement {
+        repositories { google(); mavenCentral() }
+        }
+        rootProject.name = 'KW3'
+        include ':app'
+        EOF
+        echo 'android.useAndroidX=true' > gradle.properties
+        cat > app/build.gradle <<'EOF'
+        plugins { id 'com.android.application' version '8.5.2' }
+        android {
+        namespace 'com.cain.kw3'
+        compileSdk 34
+        defaultConfig {
+        applicationId 'com.cain.kw3'
+        minSdk 26
+        targetSdk 34
+        versionCode ${{ github.run_number }}
+        versionName '1.7'
+        }
+        signingConfigs {
+        debug {
+        storeFile file(System.getenv('HOME') + '/kw3.keystore')
+        storePassword 'android'
+        keyAlias 'kw3'
+        keyPassword 'android'
+        }
+        }
+        compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+        }
+        }
+        dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+        EOF
+        cat > app/src/main/AndroidManifest.xml <<'EOF'
+        <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+        <uses-permission android:name="android.permission.INTERNET"/>
+        <uses-permission android:name="android.permission.WAKE_LOCK"/>
+        <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+        <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+        <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+        <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+        <application android:label="KW 3 Akun" android:hardwareAccelerated="true">
+        <activity android:name=".MainActivity"
+        android:exported="true"
+        android:launchMode="singleTask"
+        android:screenOrientation="sensorLandscape"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+        android:windowSoftInputMode="adjustResize"
+        android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+        </intent-filter>
+        </activity>
+        <service android:name=".KeepService"
+        android:exported="false"
+        android:foregroundServiceType="specialUse">
+        <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+        android:value="keep_game_sessions_running"/>
+        </service>
+        </application>
+        </manifest>
+        EOF
+        cat > app/src/main/java/com/cain/kw3/KeepService.java <<'EOF'
+        package com.cain.kw3;
+        import android.app.*;
+        import android.content.Intent;
+        import android.os.IBinder;
+        import android.os.PowerManager;
+        public class KeepService extends Service {
+        private PowerManager.WakeLock lock;
+        @Override public void onCreate() {
+        super.onCreate();
+        NotificationChannel ch = new NotificationChannel("keep", "Game aktif",
+        NotificationManager.IMPORTANCE_LOW);
+        getSystemService(NotificationManager.class).createNotificationChannel(ch);
+        PendingIntent open = PendingIntent.getActivity(this, 0,
+        new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        startForeground(1, new Notification.Builder(this, "keep")
+        .setContentTitle("KW 3 Akun berjalan")
+        .setContentText("Ketuk untuk kembali ke game")
+        .setSmallIcon(android.R.drawable.ic_media_play)
+        .setContentIntent(open)
+        .setOngoing(true)
+        .build());
+        lock = getSystemService(PowerManager.class)
+        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kw3:keep");
+        lock.acquire();
+        }
+        @Override public void onDestroy() {
+        if (lock != null && lock.isHeld()) lock.release();
+        super.onDestroy();
+        }
+        @Override public IBinder onBind(Intent i) { return null; }
+        }
+        EOF
+        # MainActivity.java dipadatkan supaya muat ditempel di HP
+        base64 -d <<'EOF' | gunzip > app/src/main/java/com/cain/kw3/MainActivity.java
+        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
+        EOF
+    - name: Build
+      run: gradle :app:assembleDebug --no-daemon
+    - uses: actions/upload-artifact@v4
+      with:
+        name: KW3-apk
+        path: app/build/outputs/apk/debug/app-debug.apk
+        
