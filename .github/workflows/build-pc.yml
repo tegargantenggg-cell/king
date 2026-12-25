@@ -1,4 +1,4 @@
-name: Build PC 8 Akun
+name: Build PC 8 Aku
 'on':
 - workflow_dispatch
 - push
