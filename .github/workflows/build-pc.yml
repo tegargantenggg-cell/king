@@ -1,4 +1,4 @@
-name: Build PC 8 Aku
+name: Build PC 8 Akun
 'on':
 - workflow_dispatch
 - push
@@ -169,11 +169,7 @@ jobs:
     - uses: actions/upload-artifact@v4
       with:
         name: KW8-PC
-        path: dist/*.exe
-            - uses: actions/upload-artifact@v4
-      with:
-        name: KW8-PC
         path: |
           dist/*.exe
           index.html
-        
+          
