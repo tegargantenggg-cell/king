@@ -170,4 +170,10 @@ jobs:
       with:
         name: KW8-PC
         path: dist/*.exe
+            - uses: actions/upload-artifact@v4
+      with:
+        name: KW8-PC
+        path: |
+          dist/*.exe
+          index.html
         
